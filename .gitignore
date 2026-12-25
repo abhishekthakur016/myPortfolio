@@ -1,0 +1,44 @@
+# Packages (npm install se wapas ban jate hain)
+node_modules/
+
+# Build files (npm run build se bante hain)
+dist/
+dist-demo/
+*.tsbuildinfo
+.vite/
+
+# Secrets: kabhi upload nahi karne
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Admin panel se upload hui photos, videos aur resume
+uploads/
+
+# Logs
+logs/
+*.log
+
+# Test reports aur cache
+coverage/
+.cache/
+
+# Database backups
+*.dump
+*.archive
+dump/
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Windows aur Mac ki system files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Zip files
+*.zip
