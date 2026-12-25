@@ -33,7 +33,27 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 
 export type MediaRow = { _id: string; url: string; thumb?: string; type: 'image' | 'video' | 'pdf'; name: string; size: number; width?: number; height?: number; createdAt: string };
 
-export function upload(file: File, kind: 'media' | 'pdf', progress: (percent: number) => void) {
+/** Large photos are scaled down here, because some hosts refuse requests over about 4 MB. */
+async function shrink(file: File): Promise<File> {
+  if (file.size < 3.5e6 || !/^image\/(jpeg|png|webp|avif)$/.test(file.type)) return file;
+  try {
+    const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 2400 / picture.width);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const encode = (type: string) => new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.88));
+    let blob = await encode('image/webp');
+    if (blob?.type !== 'image/webp') blob = await encode('image/jpeg'); // Safari can't write WebP
+    return blob && blob.size < file.size ? new File([blob], file.name, { type: blob.type }) : file;
+  } catch {
+    return file; // the server explains what is wrong with it
+  }
+}
+
+export async function upload(original: File, kind: 'media' | 'pdf', progress: (percent: number) => void) {
+  const file = await shrink(original);
   return new Promise<MediaRow>((done, fail) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/admin/media?kind=${kind}`);
@@ -43,7 +63,7 @@ export function upload(file: File, kind: 'media' | 'pdf', progress: (percent: nu
     xhr.onload = () => {
       if (xhr.status === 201) return done(xhr.response);
       if (xhr.status === 401) onSignedOut();
-      fail(new ApiError(xhr.response?.error || 'The upload failed. Your host may limit file size.', xhr.status));
+      fail(new ApiError(xhr.response?.error || (xhr.status === 413 ? 'This file is too large for the host. On Vercel the limit is about 4 MB.' : 'The upload failed. Try again.'), xhr.status));
     };
     xhr.onerror = () => fail(new ApiError('The upload was interrupted. Try again.'));
     const form = new FormData();

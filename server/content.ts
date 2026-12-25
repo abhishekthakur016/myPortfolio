@@ -4,9 +4,12 @@ import { ProjectModel, SiteModel } from './models.ts';
 
 /** Fills an empty database with the starting content. Never touches existing content. */
 export async function ensureSeed() {
+  await SiteModel.init();
   if (!(await SiteModel.exists({ key: 'site' }))) {
     const site = siteSchema.parse(seedSite);
-    await SiteModel.create({ key: 'site', draft: site, published: site, publishedAt: new Date(), notifyEmail: site.profile.email });
+    await SiteModel.create({ key: 'site', draft: site, published: site, publishedAt: new Date(), notifyEmail: site.profile.email }).catch((e) => {
+      if (e.code !== 11000) throw e; // another copy of the server got there first
+    });
     if (!(await ProjectModel.exists({}))) {
       const rows = seedProjects.map((p, order) => {
         const data = projectSchema.parse(p);

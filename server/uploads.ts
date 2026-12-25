@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import multer from 'multer';
 import sharp from 'sharp';
 import { env } from './env.ts';
+import { deleteFiles, saveFile } from './files.ts';
 import { MediaModel } from './models.ts';
 
-const tmp = path.join(env.uploadDir, '.tmp');
-await mkdir(tmp, { recursive: true });
-
-export const receive = multer({ dest: tmp, limits: { fileSize: 120 * 1024 * 1024, files: 1 } }).single('file');
+export const receive = multer({ dest: tmpdir(), limits: { fileSize: env.maxUploadMb * 1024 * 1024, files: 1 } }).single('file');
 
 export class UploadError extends Error {}
 
@@ -33,15 +31,14 @@ export async function storeUpload(file: Express.Multer.File, wanted: 'media' | '
     const kind = await sniff(file.path);
     const id = randomUUID();
     const name = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 200);
-    const out = (n: string) => path.join(env.uploadDir, n);
 
     if (wanted === 'pdf') {
       if (kind !== 'pdf') throw new UploadError('Choose a PDF file.');
-      await rename(file.path, out(`${id}.pdf`));
+      await saveFile(`${id}.pdf`, file.path);
       return MediaModel.create({ url: `/uploads/${id}.pdf`, type: 'pdf', name, size: file.size, files: [`${id}.pdf`] });
     }
     if (kind === 'mp4' || kind === 'webm') {
-      await rename(file.path, out(`${id}.${kind}`));
+      await saveFile(`${id}.${kind}`, file.path);
       return MediaModel.create({ url: `/uploads/${id}.${kind}`, type: 'video', name, size: file.size, files: [`${id}.${kind}`] });
     }
     if (kind !== 'image') throw new UploadError('Choose a JPG, PNG, WebP, AVIF or GIF image, or an MP4 or WebM video.');
@@ -56,7 +53,7 @@ export async function storeUpload(file: Express.Multer.File, wanted: 'media' | '
     } catch {
       throw new UploadError('This image could not be read. Export it again as JPG or PNG.');
     }
-    await Promise.all([writeFile(out(`${id}.webp`), large.data), writeFile(out(`${id}-s.webp`), small.data)]);
+    await Promise.all([saveFile(`${id}.webp`, large.data), saveFile(`${id}-s.webp`, small.data)]);
     return MediaModel.create({
       url: `/uploads/${id}.webp`,
       thumb: `/uploads/${id}-s.webp`,
@@ -72,5 +69,4 @@ export async function storeUpload(file: Express.Multer.File, wanted: 'media' | '
   }
 }
 
-export const removeFiles = (files: string[]) =>
-  Promise.all(files.map((f) => rm(path.join(env.uploadDir, path.basename(f)), { force: true })));
+export const removeFiles = deleteFiles;

@@ -5,7 +5,7 @@ import { env } from './env.ts';
 import { UserModel } from './models.ts';
 
 export async function connect() {
-  await mongoose.connect(env.mongo, { serverSelectionTimeoutMS: 8000 });
+  await mongoose.connect(env.mongo, { serverSelectionTimeoutMS: 8000, maxPoolSize: env.vercel ? 5 : 20 });
 }
 
 export async function prepare() {

@@ -10,6 +10,8 @@
     "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite\"",
     "build": "vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
     "start": "node dist/server.js",
+    "build:vercel": "vite build && tsx scripts/build-vercel.ts",
+    "live:copy": "tsx scripts/copy-to-live.ts",
     "typecheck": "tsc --noEmit",
     "admin:create": "tsx server/create-admin.ts",
     "test": "tsx --test server/app.test.ts",

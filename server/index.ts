@@ -6,6 +6,7 @@ import { connect, prepare } from './start.ts';
 
 try {
   await connect();
+  console.log(`MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`);
 } catch (err) {
   console.error(`Can't reach MongoDB. Check MONGODB_URI. (${(err as Error).message})`);
   process.exit(1);

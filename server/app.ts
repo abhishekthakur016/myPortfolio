@@ -7,13 +7,15 @@ import multer from 'multer';
 import { currentUser, sameOrigin } from './auth.ts';
 import { getSiteDoc, publicData } from './content.ts';
 import { env } from './env.ts';
+import { sendFile } from './files.ts';
 import type { Site } from '../shared/schema.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { publicRoutes } from './routes/public.ts';
 import { renderPage } from './seo.ts';
 import { UploadError } from './uploads.ts';
 
-export function createApp() {
+/** `template` is the built page. Without it, the server reads it from dist, or serves only the API in development. */
+export function createApp(template?: string) {
   const app = express();
   app.set('trust proxy', env.trustProxy);
   app.disable('x-powered-by');
@@ -37,14 +39,20 @@ export function createApp() {
       },
     }),
   );
-  app.use(compression());
+  if (!env.vercel) app.use(compression()); // Vercel compresses by itself
 
   app.use('/api', express.json({ limit: '1mb' }), sameOrigin);
   app.use('/api/admin', adminRoutes);
   app.use(publicRoutes);
   app.use('/api', (_req, res) => void res.status(404).json({ error: 'Not found.' }));
 
-  app.use('/uploads', express.static(env.uploadDir, { immutable: true, maxAge: '1y', dotfiles: 'deny', index: false, fallthrough: false }));
+  app.get('/uploads/:name', async (req, res) => {
+    // Every upload gets a new name, so a file never changes and can be cached for good.
+    res.setHeader('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+    if (await sendFile(req, res, req.params.name)) return;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).type('text').send('Not found.');
+  });
 
   const originOf = (req: Request, site: Site) => (site.seo.siteUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
@@ -60,20 +68,25 @@ export function createApp() {
   });
 
   const indexFile = path.join(env.clientDir, 'index.html');
-  if (existsSync(indexFile)) {
-    const template = readFileSync(indexFile, 'utf8');
+  if (!template && existsSync(indexFile)) {
+    template = readFileSync(indexFile, 'utf8');
     app.use('/assets', express.static(path.join(env.clientDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
     app.use(express.static(env.clientDir, { index: false, maxAge: '1h' }));
+  }
+  if (template) {
+    const page = template;
     app.get(/^\/admin(\/.*)?$/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('X-Robots-Tag', 'noindex');
-      res.type('html').send(template);
+      res.type('html').send(page);
     });
     app.get('/{*path}', async (req, res) => {
       const preview = req.query.preview === '1' && Boolean(await currentUser(req));
       const data = await publicData(preview);
-      const { html, status } = renderPage(template, data, req.path, `${req.protocol}://${req.get('host')}`);
+      const { html, status } = renderPage(page, data, req.path, `${req.protocol}://${req.get('host')}`);
       res.setHeader('Cache-Control', preview ? 'no-store' : 'no-cache');
+      // Vercel's CDN answers at once from its copy and refreshes it in the background.
+      if (env.vercel && !('preview' in req.query)) res.setHeader('Vercel-CDN-Cache-Control', 'max-age=20, stale-while-revalidate=604800');
       res.status(status).type('html').send(html);
     });
   }
@@ -82,7 +95,7 @@ export function createApp() {
     if (res.headersSent) return next(err);
     if (err instanceof UploadError) return void res.status(422).json({ error: err.message });
     if (err instanceof multer.MulterError) {
-      return void res.status(422).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Files can be up to 120 MB.' : 'The upload failed. Try again.' });
+      return void res.status(422).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `Files can be up to ${env.maxUploadMb} MB on this server.` : 'The upload failed. Try again.' });
     }
     const status = Number(err.status) || 500;
     if (status >= 500) console.error(err);

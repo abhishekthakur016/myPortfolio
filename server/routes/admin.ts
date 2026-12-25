@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { isValidObjectId } from 'mongoose';
 import { z } from 'zod';
 import { fieldErrors, projectSchema, siteSchema, type Project } from '../../shared/schema.ts';
 import { checkPassword, currentUser, endSession, hashPassword, requireAdmin, startSession, verifyLogin } from '../auth.ts';
 import { getSiteDoc } from '../content.ts';
+import { limiter } from '../limit.ts';
 import { mailReady, sendMail } from '../mail.ts';
 import { MediaModel, MessageModel, ProjectModel, SessionModel, SiteModel } from '../models.ts';
 import { receive, removeFiles, storeUpload, UploadError } from '../uploads.ts';
@@ -13,12 +13,10 @@ export const adminRoutes = Router();
 
 /* ---------- Session ---------- */
 
-const loginLimit = rateLimit({
+const loginLimit = limiter('login', {
   windowMs: 15 * 60_000,
   limit: 8,
   skipSuccessfulRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
   message: { error: 'Too many attempts. Wait 15 minutes, then try again.' },
 });
 

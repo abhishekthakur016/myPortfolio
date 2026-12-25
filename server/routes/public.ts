@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import path from 'node:path';
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { contactSchema, fieldErrors, type Site } from '../../shared/schema.ts';
 import { currentUser } from '../auth.ts';
 import { getSiteDoc, publicData } from '../content.ts';
 import { env } from '../env.ts';
+import { sendFile } from '../files.ts';
+import { limiter } from '../limit.ts';
 import { mailReady, sendMail } from '../mail.ts';
 import { MessageModel } from '../models.ts';
 
@@ -35,12 +35,10 @@ function tokenAge(token: unknown) {
   return Date.now() - Number(t);
 }
 
-const limit = rateLimit({
+const limit = limiter('contact', {
   windowMs: 60 * 60_000,
   limit: 5,
   skipFailedRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
   message: { error: 'You have sent several messages already. Try again in an hour, or email me directly.' },
 });
 
@@ -69,13 +67,13 @@ publicRoutes.post('/api/contact', limit, async (req, res) => {
   }
 
   const saved = await MessageModel.create(m);
-  res.json(success);
 
   // The message is already safe in the database, so a mail problem never loses it.
+  // This runs before the answer because Vercel may pause the server right after it.
   const to = doc.notifyEmail || site.profile.email;
   if (mailReady && to) {
     const details = [`Name: ${m.name}`, `Email: ${m.email}`, m.phone && `Phone: ${m.phone}`, m.budget && `Budget: ${m.budget}`].filter(Boolean);
-    sendMail({
+    await sendMail({
       to,
       replyTo: m.email,
       fromName: `${site.profile.name} website`,
@@ -85,12 +83,14 @@ publicRoutes.post('/api/contact', limit, async (req, res) => {
       .then(() => MessageModel.updateOne({ _id: saved._id }, { notified: true }))
       .catch((err) => console.error('Notification email failed:', err.message));
   }
+  res.json(success);
 });
 
 /** One permanent address for the résumé, whichever file is current. */
-publicRoutes.get('/resume', async (_req, res) => {
+publicRoutes.get('/resume', async (req, res) => {
   const resume = ((await getSiteDoc()).published as Site).profile.resume;
   if (!resume) return void res.status(404).type('text').send('No résumé has been published yet.');
   res.setHeader('Cache-Control', 'no-cache');
-  res.download(path.join(env.uploadDir, path.basename(resume.url)), resume.filename || 'resume.pdf');
+  const sent = await sendFile(req, res, resume.url.split('/').pop()!, resume.filename || 'resume.pdf');
+  if (!sent) res.status(404).type('text').send('The résumé file is missing. Upload it again in the admin.');
 });

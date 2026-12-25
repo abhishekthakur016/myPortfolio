@@ -1,44 +1,37 @@
-# Packages (npm install se wapas ban jate hain)
+# Packages
 node_modules/
 
-# Build files (npm run build se bante hain)
+# Build output
 dist/
 dist-demo/
-*.tsbuildinfo
+.vercel/
 .vite/
+*.tsbuildinfo
 
-# Secrets: kabhi upload nahi karne
+# Secrets
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 
-# Admin panel se upload hui photos, videos aur resume
+# Old uploads folder. Uploads now live in the database.
 uploads/
 
-# Logs
+# Logs, reports, caches, backups
 logs/
 *.log
-
-# Test reports aur cache
 coverage/
 .cache/
-
-# Database backups
+dump/
 *.dump
 *.archive
-dump/
 
-# Editor
+# Editors and systems
 .vscode/*
 !.vscode/extensions.json
 .idea/
-
-# Windows aur Mac ki system files
 Thumbs.db
 Desktop.ini
 .DS_Store
-
-# Zip files
 *.zip
